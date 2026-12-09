@@ -1,0 +1,15 @@
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") {
+    return res.status(405).json({
+      success: false,
+      message: "Method not allowed. Use POST."
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: "Airtime API is ready for VTpass integration.",
+    liveTransactionsEnabled: false
+  });
+}
