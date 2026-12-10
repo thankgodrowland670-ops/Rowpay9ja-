@@ -1,3 +1,7 @@
+
+
+import { randomBytes } from "node:crypto";
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({
@@ -7,67 +11,130 @@ export default async function handler(req, res) {
   }
 
   try {
-    const {
-      network,
-      phone,
-      planCode,
-      amount
-    } = req.body || {};
+    const { network, phone, planCode } = req.body || {};
 
-    if (!network || !phone || !planCode || !amount) {
+    const networks = {
+      mtn: "mtn-data",
+      airtel: "airtel-data",
+      glo: "glo-data",
+      "9mobile": "etisalat-data"
+    };
+
+    const serviceID = networks[
+      String(network || "").toLowerCase()
+    ];
+
+    if (!serviceID || !phone || !planCode) {
       return res.status(400).json({
         success: false,
-        message: "Please provide network, phone, plan code and amount"
+        message: "Network, phone and plan code are required."
       });
     }
 
-    const networks = ["MTN", "AIRTEL", "GLO", "9MOBILE"];
+    const cleanPhone = String(phone).replace(/\s+/g, "");
+    const cleanPlan = String(planCode);
 
-    if (!networks.includes(network.toUpperCase())) {
+    if (!/^0[789][01]\d{8}$/.test(cleanPhone)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid network"
+        message: "Invalid Nigerian phone number."
       });
     }
 
-    if (!/^0[0-9]{10}$/.test(String(phone))) {
+    if (!/^[A-Za-z0-9_-]+$/.test(cleanPlan)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid phone number"
+        message: "Invalid data plan code."
       });
     }
 
-    if (!/^[A-Za-z0-9_-]+$/.test(String(planCode))) {
-      return res.status(400).json({
+    const apiKey = process.env.VTPASS_API_KEY;
+    const secretKey = process.env.VTPASS_SECRET_KEY;
+
+    if (!apiKey || !secretKey) {
+      return res.status(500).json({
         success: false,
-        message: "Invalid data plan code"
+        message: "VTpass credentials are missing."
       });
     }
 
-    if (!Number.isFinite(Number(amount)) || Number(amount) < 50) {
-      return res.status(400).json({
+    const headers = {
+      "Content-Type": "application/json",
+      "api-key": apiKey,
+      "secret-key": secretKey
+    };
+
+    const baseURL = "https://sandbox.vtpass.com/api";
+
+    const plansResponse = await fetch(
+      `${baseURL}/service-variations?serviceID=${serviceID}`,
+      { headers }
+    );
+
+    const plans = await plansResponse.json();
+
+    if (!plansResponse.ok) {
+      return res.status(502).json({
         success: false,
-        message: "Invalid amount. Minimum amount is ₦50"
+        message: "Could not retrieve data plans."
       });
     }
 
-    return res.status(200).json({
-      success: true,
-      demo: true,
-      message: "Data purchase request validated successfully. Live transactions are not enabled yet.",
-      data: {
-        network: network.toUpperCase(),
-        phone,
-        planCode,
-        amount: Number(amount),
-        currency: "NGN"
-      }
+    const variations = plans.content?.variations || [];
+
+    const selectedPlan = variations.find(
+      item => item.variation_code === cleanPlan
+    );
+
+    if (!selectedPlan) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid data plan selected."
+      });
+    }
+
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Africa/Lagos",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(new Date());
+
+    const time = Object.fromEntries(
+      parts.map(part => [part.type, part.value])
+    );
+
+    const request_id =
+      `${time.year}${time.month}${time.day}${time.hour}${time.minute}` +
+      randomBytes(5).toString("hex");
+
+    const response = await fetch(`${baseURL}/pay`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        request_id,
+        serviceID,
+        billersCode: cleanPhone,
+        variation_code: cleanPlan,
+        phone: cleanPhone
+      })
+    });
+
+    const result = await response.json();
+
+    return res.status(response.ok ? 200 : 502).json({
+      success: response.ok && result.code === "000",
+      request_id,
+      vtpass: result
     });
 
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "Server error"
+      message: "Data purchase could not be completed."
     });
   }
 }
