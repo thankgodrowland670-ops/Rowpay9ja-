@@ -53,7 +53,7 @@ export default async function handler(req, res) {
     }
 
     if (
-      !process.env.VTPASS_API_KEY ||
+      !process.env.VTPASS_PUBLIC_KEY ||
       !process.env.VTPASS_SECRET_KEY
     ) {
       return res.status(500).json({
@@ -78,7 +78,7 @@ export default async function handler(req, res) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "api-key": process.env.VTPASS_API_KEY,
+          "api-key": process.env.VTPASS_PUBLIC_KEY,
           "secret-key": process.env.VTPASS_SECRET_KEY
         },
         body: JSON.stringify({
